@@ -274,6 +274,15 @@
       <div class="tip-card"><div class="tip-law"><i class="ti ti-medal" aria-hidden="true" style="font-size:12px;margin-right:4px"></i>make it satisfying</div>never miss twice — streaks create identity momentum</div>
     </div>
   </div>
+<!-- Alert modal -->
+<div id="alert-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:999;align-items:center;justify-content:center;">
+  <div id="alert-box" style="background:var(--color-background-primary);border-radius:var(--border-radius-xl);border:0.5px solid var(--color-border-secondary);padding:2rem 2rem 1.5rem;max-width:320px;width:90%;text-align:center;transform:scale(0.92);transition:transform .2s;">
+    <div id="alert-emoji" style="font-size:40px;margin-bottom:1rem;line-height:1;">🍅</div>
+    <div id="alert-title" style="font-family:'Fraunces',serif;font-size:20px;font-weight:600;color:var(--color-text-primary);margin-bottom:6px;">focus session done!</div>
+    <div id="alert-body" style="font-size:12px;color:var(--color-text-secondary);margin-bottom:1.5rem;line-height:1.7;font-family:'DM Mono',monospace;"></div>
+    <button id="alert-dismiss" onclick="dismissAlert()" style="font-family:'DM Mono',monospace;font-size:12px;padding:10px 28px;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:var(--color-text-primary);color:var(--color-background-primary);cursor:pointer;letter-spacing:.04em;width:100%;">got it</button>
+  </div>
+</div>
 </div>
 
 <script>
@@ -336,9 +345,43 @@ function toggleTimer(){
   else{running=true;document.getElementById('start-btn').textContent='pause';interval=setInterval(tick,1000);}
 }
 function tick(){if(remaining<=0){clearInterval(interval);running=false;onSessionEnd();return;}remaining--;updateRing();}
+function playChime(isFocus){
+  try{
+    const ctx=new(window.AudioContext||window.webkitAudioContext)();
+    const notes=isFocus?[523,659,784,1047]:[784,659,523];
+    notes.forEach((freq,i)=>{
+      const osc=ctx.createOscillator();
+      const gain=ctx.createGain();
+      osc.connect(gain);gain.connect(ctx.destination);
+      osc.type='sine';osc.frequency.value=freq;
+      const t=ctx.currentTime+i*0.18;
+      gain.gain.setValueAtTime(0,t);
+      gain.gain.linearRampToValueAtTime(0.18,t+0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001,t+0.5);
+      osc.start(t);osc.stop(t+0.55);
+    });
+  }catch(e){}
+}
+function showAlert(isFocus){
+  const overlay=document.getElementById('alert-overlay');
+  const box=document.getElementById('alert-box');
+  document.getElementById('alert-emoji').textContent=isFocus?'🍅':'☀️';
+  document.getElementById('alert-title').textContent=isFocus?'focus session done!':'break over!';
+  document.getElementById('alert-body').textContent=isFocus
+    ?`great work! you've completed ${todayCount} pomodoro${todayCount!==1?'s':''} today. time to rest.`
+    :'your break is up. ready to get back into focus mode?';
+  overlay.style.display='flex';
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{box.style.transform='scale(1)';}));
+}
+function dismissAlert(){
+  const overlay=document.getElementById('alert-overlay');
+  document.getElementById('alert-box').style.transform='scale(0.92)';
+  setTimeout(()=>{overlay.style.display='none';},180);
+}
 function onSessionEnd(){
   const wasFocus=mode==='focus';
   history.push(mode);renderHistory();
+  playChime(wasFocus);
   if(wasFocus){
     todayCount++;totalFocusMin+=25;pomStreak++;
     if(activeTask!==null){tasks[activeTask].pomos++;renderTasks();}
@@ -346,10 +389,14 @@ function onSessionEnd(){
     document.getElementById('stat-mins').textContent=totalFocusMin;
     document.getElementById('stat-streak').textContent=pomStreak;
     showNotif('focus session done! take a break.','focus');
+    showAlert(true);
     setMode(todayCount%4===0?'long':'short');
-    if(Notification.permission==='granted'){new Notification('Pomodoro done! 🍅',{body:'Time for a break.'});}
-  }else{showNotif('break over — time to focus.','break');setMode('focus');
-    if(Notification.permission==='granted'){new Notification('Break over!',{body:'Back to focus.'});}
+    if(Notification&&Notification.permission==='granted'){new Notification('Pomodoro done! 🍅',{body:'Time for a break.'});}
+  }else{
+    showNotif('break over — time to focus.','break');
+    showAlert(false);
+    setMode('focus');
+    if(Notification&&Notification.permission==='granted'){new Notification('Break over!',{body:'Back to focus.'});}
   }
   document.getElementById('start-btn').textContent='start';
   save();
